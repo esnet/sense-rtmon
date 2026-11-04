@@ -122,6 +122,23 @@ describe("render", () => {
     assert.ok(html.trimEnd().endsWith("-->"), "notice ends the file");
   });
 
+  it("wears Grafana's theme and offers a draw.io export", async () => {
+    const raw = fs.readFileSync(path.join(dir, `${UID}.html.gz`));
+    const html = zlib.gunzipSync(raw).toString("utf8");
+    assert.ok(html.includes('id="rtmon-grafana-theme"'), "theme injected");
+    assert.ok(html.includes("--panel: #181b1f;"), "Grafana dark panel colour");
+    assert.ok(html.includes("--panel: #ffffff;"), "Grafana light panel colour");
+    assert.ok(html.includes('var want = "dark"'), "opens dark, as Grafana");
+    assert.ok(
+      html.includes("window.ArchifyDrawio"),
+      "draw.io exporter injected",
+    );
+    assert.ok(
+      html.indexOf("ArchifyDrawio") < html.indexOf("Rendered by Archify"),
+      "exporter precedes the licence notice",
+    );
+  });
+
   it("folds the diagram chrome behind one toggle", async () => {
     const raw = fs.readFileSync(path.join(dir, `${UID}.html.gz`));
     const html = zlib.gunzipSync(raw).toString("utf8");

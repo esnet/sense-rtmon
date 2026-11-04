@@ -456,6 +456,11 @@ def test_panel_end_to_end(workdir, sidecar_url):
     check("<iframe" in content, "the panel embeds an iframe")
     check("REPLACEME_ARCHIFY_URL" not in content, "the URL placeholder is substituted")
     check("9f8e7d6c-aaaa-bbbb-cccc-0123456789ab.html" in content, "the iframe points at this dashboard's uid")
+    check(
+        "9f8e7d6c-aaaa-bbbb-cccc-0123456789ab.html?theme=dark" in content and "9f8e7d6c-aaaa-bbbb-cccc-0123456789ab.html?theme=light" in content,
+        "one iframe per Grafana theme, each opening the diagram in that theme",
+    )
+    check(".theme-light .rtmon-archify-dark" in content and ".theme-dark .rtmon-archify-light" in content, "Grafana's theme class hides the other one")
     uid = worker.generated["uid"]
     artifact = os.path.join(workdir, "artifacts", f"{uid}.html.gz")
     check(os.path.isfile(artifact), "a gzipped artifact is on the sidecar")

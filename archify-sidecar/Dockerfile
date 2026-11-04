@@ -17,7 +17,7 @@ LABEL org.opencontainers.image.description="Archify render/serve sidecar for RTM
 LABEL org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app
-COPY package.json server.mjs archify-entry.mjs ./
+COPY package.json server.mjs archify-entry.mjs drawio-export.js ./
 COPY archify-cli ./archify-cli
 
 # Archify needs the version file relative to its own tree and nothing else;

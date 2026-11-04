@@ -8,7 +8,7 @@
   },
   "id": 118,
   "options": {
-    "content": "<iframe src=\"REPLACEME_ARCHIFY_URL\" sandbox=\"allow-scripts allow-downloads\" referrerpolicy=\"no-referrer\" loading=\"lazy\" title=\"End-to-End Flow Topology\" style=\"width:100%;height:100%;min-height:640px;border:0;background:transparent\"></iframe>",
+    "content": "<style>.rtmon-archify{display:block;width:100%;height:100%;min-height:640px;border:0;background:transparent}.theme-light .rtmon-archify-dark,.theme-dark .rtmon-archify-light{display:none}</style><iframe class=\"rtmon-archify rtmon-archify-dark\" src=\"REPLACEME_ARCHIFY_URL?theme=dark\" sandbox=\"allow-scripts allow-downloads\" referrerpolicy=\"no-referrer\" loading=\"lazy\" title=\"End-to-End Flow Topology\"></iframe><iframe class=\"rtmon-archify rtmon-archify-light\" src=\"REPLACEME_ARCHIFY_URL?theme=light\" sandbox=\"allow-scripts allow-downloads\" referrerpolicy=\"no-referrer\" loading=\"lazy\" title=\"End-to-End Flow Topology\"></iframe>",
     "mode": "html"
   },
   "pluginVersion": "8.5.27",

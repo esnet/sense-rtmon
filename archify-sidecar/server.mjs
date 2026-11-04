@@ -139,6 +139,162 @@ html[data-rtmon-chrome="hidden"] .diagram-nav { display: none !important; }
 </script>
 `);
 
+// The artifact lives in a Grafana panel, so it wears Grafana's colours rather
+// than Archify's navy theme: the panel background, text and border tokens of
+// Grafana's dark and light themes, and the classic visualisation palette for
+// the boxes (switches blue, the VLAN between switches green, hosts neutral).
+// Selectors are [data-theme=...] without html so Archify's own SVG/PNG export,
+// which resolves the variables on a probe element, picks them up as well.
+const GRAFANA_FONT = "Inter, Helvetica, Arial, sans-serif";
+const GRAFANA = {
+  dark: {
+    base: "#181b1f",
+    tint: 0.16,
+    vars: {
+      bg: "#181b1f",
+      panel: "#181b1f",
+      mask: "#181b1f",
+      grid: "rgba(204, 204, 220, 0.05)",
+      "canvas-dot": "rgba(204, 204, 220, 0.09)",
+      text: "#ccccdc",
+      "text-muted": "rgba(204, 204, 220, 0.65)",
+      "text-dim": "rgba(204, 204, 220, 0.4)",
+      "text-faint": "rgba(204, 204, 220, 0.6)",
+      "panel-border": "rgba(204, 204, 220, 0.12)",
+      "lane-fill": "rgba(204, 204, 220, 0.03)",
+      "lane-stroke": "rgba(204, 204, 220, 0.25)",
+      arrow: "rgba(204, 204, 220, 0.55)",
+      "arrow-emphasis": "#73bf69",
+      "toolbar-bg": "#22252b",
+      "toolbar-border": "rgba(204, 204, 220, 0.15)",
+      "toolbar-text": "#ccccdc",
+      "toolbar-hover": "#2c3036",
+      "toolbar-menu-bg": "#22252b",
+      "guide-accent": "#6e9fff",
+      "lens-color": "#6e9fff",
+      "reach-color": "#6e9fff",
+      "reach-fill": "rgba(110, 159, 255, 0.16)",
+    },
+    kinds: {
+      cloud: "#5794f2",
+      external: "#9fa7b3",
+      backend: "#73bf69",
+      frontend: "#8ab8ff",
+      database: "#b877d9",
+      security: "#f2495c",
+      messagebus: "#ff9830",
+    },
+  },
+  light: {
+    base: "#ffffff",
+    tint: 0.1,
+    vars: {
+      bg: "#ffffff",
+      panel: "#ffffff",
+      mask: "#ffffff",
+      grid: "rgba(36, 41, 46, 0.05)",
+      "canvas-dot": "rgba(36, 41, 46, 0.1)",
+      text: "#24292e",
+      "text-muted": "rgba(36, 41, 46, 0.75)",
+      "text-dim": "rgba(36, 41, 46, 0.45)",
+      "text-faint": "rgba(36, 41, 46, 0.65)",
+      "panel-border": "rgba(36, 41, 46, 0.12)",
+      "lane-fill": "rgba(36, 41, 46, 0.02)",
+      "lane-stroke": "rgba(36, 41, 46, 0.3)",
+      arrow: "rgba(36, 41, 46, 0.55)",
+      "arrow-emphasis": "#37872d",
+      "toolbar-bg": "#ffffff",
+      "toolbar-border": "rgba(36, 41, 46, 0.12)",
+      "toolbar-text": "#24292e",
+      "toolbar-hover": "#f4f5f5",
+      "toolbar-menu-bg": "#ffffff",
+      "guide-accent": "#3871dc",
+      "lens-color": "#3871dc",
+      "reach-color": "#3871dc",
+      "reach-fill": "rgba(56, 113, 220, 0.12)",
+    },
+    kinds: {
+      cloud: "#3274d9",
+      external: "#6e7781",
+      backend: "#37872d",
+      frontend: "#1f60c4",
+      database: "#8f3bb8",
+      security: "#c4162a",
+      messagebus: "#fa6400",
+    },
+  },
+};
+
+function mix(colour, base, amount) {
+  const channel = (hex, idx) => parseInt(hex.slice(idx, idx + 2), 16);
+  return (
+    "#" +
+    [1, 3, 5]
+      .map((idx) =>
+        Math.round(
+          channel(colour, idx) * amount + channel(base, idx) * (1 - amount),
+        )
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
+}
+
+function grafanaTheme(start) {
+  const blocks = [
+    ["dark", ':root, [data-theme="dark"]'],
+    ["light", '[data-theme="light"]'],
+  ].map(([name, selector]) => {
+    const theme = GRAFANA[name];
+    const values = { ...theme.vars };
+    for (const [kind, colour] of Object.entries(theme.kinds)) {
+      values[`${kind}-stroke`] = colour;
+      values[`${kind}-fill`] = mix(colour, theme.base, theme.tint);
+    }
+    const body = Object.entries(values)
+      .map(([key, value]) => `--${key}: ${value};`)
+      .join(" ");
+    return `${selector} { ${body} }`;
+  });
+  // The start theme applies unless the URL (?theme=) or a saved choice says
+  // otherwise; the viewer's own toggle still switches between the two.
+  return Buffer.from(`
+<style id="rtmon-grafana-theme">
+${blocks.join("\n")}
+body, .toolbar, .cards, .diagram-container svg text { font-family: ${GRAFANA_FONT}; }
+.diagram-container svg .c-region { fill: var(--lane-fill); stroke: var(--lane-stroke); }
+.diagram-container svg [data-boundary-label] { fill: var(--text-muted); }
+html[data-theme] .diagram-container svg [data-node-id] > rect:not(.c-mask) { filter: none; }
+</style>
+<script>
+(function () {
+  var want = ${JSON.stringify(start)}, root = document.documentElement, chosen = false;
+  try { chosen = /[?&]theme=(light|dark)/.test(location.search) || !!localStorage.getItem('archify-theme'); } catch (_) {}
+  if (chosen || root.getAttribute('data-theme') === want) return;
+  var toggle = document.getElementById('btn-theme');
+  if (toggle && window.Archify && Archify.theme) toggle.click(); else root.setAttribute('data-theme', want);
+})();
+</script>
+`);
+}
+
+// draw.io export, added to the artifact's Export menu. It reads the diagram
+// as drawn, so the file carries the theme above and every route and label.
+const DRAWIO_EXPORT = (() => {
+  try {
+    const source = fs.readFileSync(
+      path.join(__dirname, "drawio-export.js"),
+      "utf8",
+    );
+    return Buffer.from(
+      `\n<script>\n${source.replace(/<\/script/gi, "<\\/script")}\n</script>\n`,
+    );
+  } catch {
+    return null;
+  }
+})();
+
 function json(res, code, body) {
   const payload = Buffer.from(JSON.stringify(body));
   res.writeHead(code, {
@@ -195,29 +351,41 @@ class Archive {
    * The artifact store. One directory; the uid is the only thing that ever
    * becomes part of a filename, and only after UID_RE has accepted it.
    */
-  constructor(dir, cli, quality, chrome) {
+  constructor(dir, cli, quality, chrome, theme = "dark", drawio = "on") {
     this.dir = dir;
     this.cli = cli;
     this.quality = quality; // request value wins; this is the default
-    // hidden (default) | shown | off. "off" appends nothing at all, so an
-    // artifact is exactly what the renderer produced.
+    // hidden (default) | shown | off. "off" appends no toggle, so the
+    // controls are exactly what the renderer produced.
     this.chrome = ["hidden", "shown", "off"].includes(chrome)
       ? chrome
       : "hidden";
+    // dark (default, as Grafana) | light | off. The theme the panel opens
+    // in; "off" keeps Archify's own colours.
+    this.theme = ["dark", "light", "off"].includes(theme) ? theme : "dark";
+    this.drawio = drawio !== "off";
     fs.mkdirSync(dir, { recursive: true });
   }
 
   _trailer() {
-    if (this.chrome === "off") return [ATTRIBUTION];
-    // The start state rides on <html> so the toggle script reads it rather
-    // than this server having to template the script itself.
-    const start = Buffer.from(
-      `\n<script>document.documentElement.dataset.rtmonChrome=${JSON.stringify(this.chrome)}</script>\n`,
-    );
+    const parts = [];
+    if (this.chrome !== "off") {
+      // The start state rides on <html> so the toggle script reads it rather
+      // than this server having to template the script itself.
+      parts.push(
+        Buffer.from(
+          `\n<script>document.documentElement.dataset.rtmonChrome=${JSON.stringify(this.chrome)}</script>\n`,
+        ),
+        CHROME_TOGGLE,
+      );
+    }
+    if (this.theme !== "off") parts.push(grafanaTheme(this.theme));
+    if (this.drawio && DRAWIO_EXPORT) parts.push(DRAWIO_EXPORT);
     // Attribution stays last. The licence notice ending the file is a posture
-    // this repo takes deliberately and a test asserts, so the toggle goes
-    // ahead of it rather than after.
-    return [start, CHROME_TOGGLE, ATTRIBUTION];
+    // this repo takes deliberately and a test asserts, so everything else
+    // goes ahead of it rather than after.
+    parts.push(ATTRIBUTION);
+    return parts;
   }
 
   _name(uid) {
@@ -388,7 +556,9 @@ function createServer(config = {}) {
     path.join(__dirname, "archify-entry.mjs");
   const quality = config.quality || process.env.ARCHIFY_QUALITY || "standard";
   const chrome = config.chrome || process.env.ARCHIFY_CHROME || "hidden";
-  const archive = new Archive(directory, cli, quality, chrome);
+  const theme = config.theme || process.env.ARCHIFY_THEME || "dark";
+  const drawio = config.drawio || process.env.ARCHIFY_DRAWIO || "on";
+  const archive = new Archive(directory, cli, quality, chrome, theme, drawio);
 
   function authorized(req) {
     if (!token) return null; // not configured: writers are closed, see main()

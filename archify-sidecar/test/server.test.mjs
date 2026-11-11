@@ -139,6 +139,23 @@ describe("render", () => {
     );
   });
 
+  it("bounds the diagram to the panel", async () => {
+    const raw = fs.readFileSync(path.join(dir, `${UID}.html.gz`));
+    const html = zlib.gunzipSync(raw).toString("utf8");
+    // A tall path used to scale to the full panel width and run off the
+    // bottom; the fit clamps it to the space below the header and 2x scale.
+    assert.ok(html.includes('id="rtmon-fit"'), "fit injected");
+    assert.ok(html.includes("var MAX_SCALE = 2"), "default 2x scale cap");
+    assert.ok(
+      html.includes("max-height: var(--rtmon-fit-h"),
+      "SVG height bounded",
+    );
+    assert.ok(
+      html.indexOf("rtmon-fit") < html.indexOf("Rendered by Archify"),
+      "fit precedes the licence notice",
+    );
+  });
+
   it("folds the diagram chrome behind one toggle", async () => {
     const raw = fs.readFileSync(path.join(dir, `${UID}.html.gz`));
     const html = zlib.gunzipSync(raw).toString("utf8");

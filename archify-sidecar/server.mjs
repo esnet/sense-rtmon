@@ -295,6 +295,63 @@ const DRAWIO_EXPORT = (() => {
   }
 })();
 
+// Archify sizes the diagram from the width alone: the SVG fills the reader
+// column and its height follows the viewBox aspect ratio. Only wide diagrams
+// get their width cut back to the vertical budget. A tall path - a host,
+// a switch, a host - therefore grows to thousands of pixels in a full-screen
+// panel and runs off the bottom, more so the bigger the screen.
+//
+// This bounds the SVG to the panel: never taller than the space left below
+// the header, and never scaled past maxScale times its authored size, so a
+// three-box path is not blown up to fill a 4K wall. It is measured rather
+// than fixed in CSS because the header wraps on long reservation names.
+// Presentation mode already fits the viewport and is left to Archify.
+function fitScript(maxScale) {
+  return Buffer.from(`
+<style id="rtmon-fit">
+html[data-rtmon-fit]:not([data-present="true"]) .diagram-container > svg {
+  min-width: 0;
+  max-width: var(--rtmon-fit-w, none);
+  max-height: var(--rtmon-fit-h, none);
+  margin-inline: auto;
+}
+</style>
+<script>
+(function () {
+  var MAX_SCALE = ${JSON.stringify(maxScale)}, MIN_HEIGHT = 240, GAP = 12;
+  var root = document.documentElement, frame = 0;
+  function fit() {
+    frame = 0;
+    var svg = document.querySelector('.diagram-container > svg');
+    var box = svg && svg.viewBox && svg.viewBox.baseVal;
+    if (!box || !box.width || !box.height) return;
+    var holder = svg.parentNode, style = getComputedStyle(holder);
+    var below = parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth) + GAP;
+    var top = svg.getBoundingClientRect().top + window.scrollY;
+    var room = Math.max(MIN_HEIGHT, window.innerHeight - top - below);
+    root.style.setProperty('--rtmon-fit-h', Math.round(Math.min(room, box.height * MAX_SCALE)) + 'px');
+    root.style.setProperty('--rtmon-fit-w', Math.round(box.width * MAX_SCALE) + 'px');
+    root.setAttribute('data-rtmon-fit', '');
+  }
+  function soon() { if (!frame) frame = requestAnimationFrame(fit); }
+  window.addEventListener('resize', soon);
+  if (window.ResizeObserver) {
+    // The header is what moves the diagram down; watching it catches a title
+    // that wraps once the web font arrives or the panel is narrowed.
+    var watch = function () {
+      var header = document.querySelector('.header');
+      if (header) new ResizeObserver(soon).observe(header);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', soon); else soon();
+  window.addEventListener('load', soon);
+})();
+</script>
+`);
+}
+
 function json(res, code, body) {
   const payload = Buffer.from(JSON.stringify(body));
   res.writeHead(code, {
@@ -351,7 +408,15 @@ class Archive {
    * The artifact store. One directory; the uid is the only thing that ever
    * becomes part of a filename, and only after UID_RE has accepted it.
    */
-  constructor(dir, cli, quality, chrome, theme = "dark", drawio = "on") {
+  constructor(
+    dir,
+    cli,
+    quality,
+    chrome,
+    theme = "dark",
+    drawio = "on",
+    fit = "2",
+  ) {
     this.dir = dir;
     this.cli = cli;
     this.quality = quality; // request value wins; this is the default
@@ -364,6 +429,10 @@ class Archive {
     // in; "off" keeps Archify's own colours.
     this.theme = ["dark", "light", "off"].includes(theme) ? theme : "dark";
     this.drawio = drawio !== "off";
+    // The largest scale the diagram may be drawn at in a panel, as a multiple
+    // of its authored size; "off" keeps Archify's fill-the-width sizing.
+    const scale = Number(fit);
+    this.fit = fit === "off" ? null : scale > 0 ? scale : 2;
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -381,6 +450,7 @@ class Archive {
     }
     if (this.theme !== "off") parts.push(grafanaTheme(this.theme));
     if (this.drawio && DRAWIO_EXPORT) parts.push(DRAWIO_EXPORT);
+    if (this.fit) parts.push(fitScript(this.fit));
     // Attribution stays last. The licence notice ending the file is a posture
     // this repo takes deliberately and a test asserts, so everything else
     // goes ahead of it rather than after.
@@ -558,7 +628,16 @@ function createServer(config = {}) {
   const chrome = config.chrome || process.env.ARCHIFY_CHROME || "hidden";
   const theme = config.theme || process.env.ARCHIFY_THEME || "dark";
   const drawio = config.drawio || process.env.ARCHIFY_DRAWIO || "on";
-  const archive = new Archive(directory, cli, quality, chrome, theme, drawio);
+  const fit = String(config.fit || process.env.ARCHIFY_FIT || "2");
+  const archive = new Archive(
+    directory,
+    cli,
+    quality,
+    chrome,
+    theme,
+    drawio,
+    fit,
+  );
 
   function authorized(req) {
     if (!token) return null; // not configured: writers are closed, see main()

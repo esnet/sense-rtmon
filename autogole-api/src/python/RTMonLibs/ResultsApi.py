@@ -285,6 +285,8 @@ def makeHandler(store, auth, logger, config=None):  # pylint: disable=too-many-s
             self.send_header("Content-Type", TOPOLOGY_TYPES[os.path.splitext(filename)[1]])
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")
+            # The panel's iframe is sandboxed to an opaque origin, so its fetch of the graph is cross-origin.
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 

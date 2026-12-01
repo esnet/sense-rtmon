@@ -267,7 +267,7 @@ class Topology:
         graph = buildTopology(self.orderlist)
         if not graph["nodes"]:
             return []
-        graph["name"] = self.generated.get("title", "End-to-End Flow Topology")
+        graph["name"] = "End-to-End Flow Topology"
         os.makedirs(self._topo_dir(), exist_ok=True)
         tmpfile = os.path.join(self._topo_dir(), f"{uid}.json.tmp")
         with open(tmpfile, "w", encoding="utf-8") as fd:

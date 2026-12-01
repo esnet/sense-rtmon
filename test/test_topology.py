@@ -58,12 +58,15 @@ def test_graphs():
         hosts = {item["Name"] for item in orderlist if item.get("Type") == "Host"}
         check({node["id"] for node in graph["nodes"] if node["kind"] == "host"} == hosts, f"{name}: every host is drawn")
         check(all(edge["scope"] in ("internal", "interdomain", "transit") for edge in graph["edges"]), f"{name}: edge scopes are known")
+        check(all(node["role"] in ("switch", "server") for node in graph["nodes"]), f"{name}: roles are set for the viewer")
+        check(bool(graph["subtitle"]) and graph["name"] == "End-to-End Flow Topology", f"{name}: header reads {graph['subtitle']}")
 
 
 def test_empty():
     """No path, no devices."""
     print("empty")
-    check(buildTopology([]) == {"nodes": [], "edges": []}, "empty orderlist gives an empty graph")
+    empty = buildTopology([])
+    check(empty["nodes"] == [] and empty["edges"] == [], "empty orderlist gives an empty graph")
 
 
 def test_files():

@@ -187,8 +187,42 @@ def _transitLinks(model):
     return out
 
 
+def _plural(count, noun):
+    """Return "1 switch", "2 switches", "2 hosts"."""
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}{'es' if noun.endswith('h') else 's'}"
+
+
+def _detail(dev):
+    """The metadata line under a device name: its ports, then its VLANs."""
+    parts = []
+    if dev["ports"]:
+        shown = " · ".join(dev["ports"][:3])
+        parts.append(shown + (f" +{len(dev['ports']) - 3}" if len(dev["ports"]) > 3 else ""))
+    if dev["vlans"]:
+        parts.append("VLAN " + ",".join(str(vlan) for vlan in dev["vlans"][:3]))
+    return " · ".join(parts)
+
+
+def _subtitle(model, nodes):
+    """Device counts, the sites crossed and the VLANs carried."""
+    switches = sum(1 for node in nodes if node["kind"] == "switch")
+    sites = {node["site"] for node in nodes if node["site"]}
+    parts = [f"{_plural(switches, 'switch')}, {_plural(len(nodes) - switches, 'host')}"]
+    if len(sites) > 1:
+        parts[0] += f" across {_plural(len(sites), 'site')}"
+    vlans = sorted({str(vlan) for dev in model.devices.values() for vlan in dev["vlans"]})
+    if vlans:
+        parts.append("VLAN " + ", ".join(vlans))
+    return "; ".join(parts)
+
+
 def buildTopology(orderlist):
-    """The {nodes, edges} graph the topology viewer draws, for one reservation."""
+    """The graph the topology viewer draws, for one reservation.
+
+    Every device carries its role and a metadata line; the subtitle is the
+    one-line summary the viewer puts in its header. RTMon has no per-device
+    health in the path model, so no device is given a state.
+    """
     model = DeviceModel(orderlist)
     degree = {key: 0 for key in model.order}
     for keya, keyb in model.links:
@@ -197,28 +231,33 @@ def buildTopology(orderlist):
     nodes = []
     for key in model.order:
         dev = model.devices[key]
+        host = dev["type"] == "Host"
         nodes.append(
             {
                 "id": key,
-                "label": dev["name"].split(".")[0] if dev["type"] == "Host" else dev["name"],
+                "label": dev["name"].split(".")[0] if host else dev["name"],
                 "site": dev["site"],
-                "kind": dev["type"].lower(),
+                "kind": "host" if host else "switch",
+                "role": "server" if host else "switch",
+                "state": None,
+                "detail": _detail(dev),
+                "issues": [],
                 "ports": [{"name": port, "vlan": None, "ipv4": None, "ipv6": None, "mac": None, "peer": None} for port in dev["ports"]],
                 "vlans": dev["vlans"],
                 "ips": dev["ips"],
                 "macs": dev["macs"],
                 "joint": dev["joint"],
                 "degree": degree[key],
-                "endpoint": dev["type"] == "Host",
+                "endpoint": host,
             }
         )
     edges = []
     for (keya, keyb), link in model.links.items():
         scope = "internal" if model.devices[keya]["site"] == model.devices[keyb]["site"] else "interdomain"
-        edges.append({"id": f"{keya}--{keyb}", "source": keya, "target": keyb, "vlans": link["vlans"], "ports": link["ports"], "sessions": [], "scope": scope})
+        edges.append({"id": f"{keya}--{keyb}", "source": keya, "target": keyb, "vlans": link["vlans"], "ports": link["ports"], "speed": "", "down": False, "sessions": [], "scope": scope})
     for keya, keyb in _transitLinks(model):
-        edges.append({"id": f"{keya}--{keyb}--transit", "source": keya, "target": keyb, "vlans": [], "ports": [], "sessions": [], "scope": "transit"})
-    return {"nodes": nodes, "edges": edges}
+        edges.append({"id": f"{keya}--{keyb}--transit", "source": keya, "target": keyb, "vlans": [], "ports": [], "speed": "", "down": False, "sessions": [], "scope": "transit"})
+    return {"name": "End-to-End Flow Topology", "subtitle": _subtitle(model, nodes), "status": None, "nodes": nodes, "edges": edges}
 
 
 class Topology:
@@ -267,7 +306,6 @@ class Topology:
         graph = buildTopology(self.orderlist)
         if not graph["nodes"]:
             return []
-        graph["name"] = "End-to-End Flow Topology"
         os.makedirs(self._topo_dir(), exist_ok=True)
         tmpfile = os.path.join(self._topo_dir(), f"{uid}.json.tmp")
         with open(tmpfile, "w", encoding="utf-8") as fd:

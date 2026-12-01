@@ -35,7 +35,8 @@ WORKDIR /opt/sense-rtmon/autogole-api
 RUN pip3 install --no-cache-dir -r requirements.txt && \
     pip3 install --no-cache-dir . && \
     pip3 install --no-cache-dir --upgrade urllib3 requests chardet && \
-    cp src/templates/* /etc/rtmon/templates/
+    cp src/templates/* /etc/rtmon/templates/ && \
+    mkdir -p /opt/rtmon && cp -r src/topology /opt/rtmon/topology
 
 # Download CA certificates with a progress bar
 WORKDIR /etc/grid-security/certificates/

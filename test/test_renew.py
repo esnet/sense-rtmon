@@ -24,7 +24,7 @@ Exits non-zero on the first failure and prints what failed.
 
 # linter.sh formats with 'pyink -l 200' and then checks with pylint's 120
 # column limit, so the formatter re-joins lines the checker then rejects.
-# test_archify.py and the RTMon modules resolve that the same way.
+# test_topology.py and the RTMon modules resolve that the same way.
 # pylint: disable=line-too-long
 
 import importlib.abc
@@ -158,7 +158,7 @@ def run(fout):
     The import is here, not at module scope, because the path and the stand-in
     clients have to be in place before RTMon.worker can be imported at all,
     and an import after that setup is a module-level import out of order.
-    test_archify.py imports its subjects from inside a function for the same
+    test_topology.py imports its subjects from inside a function for the same
     reason.
     """
     from RTMon.worker import RTMonWorker  # pylint: disable=import-outside-toplevel

@@ -22,6 +22,7 @@ SiteRM on the path. SiteRMApi.sr_refresh_results keeps those files current.
 import hmac
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -31,6 +32,9 @@ from RTMonLibs.GeneralLibs import loadFileJson
 
 JWKS_TTL = 300
 STATE_PREFIX = "rtmon-debug-"
+# The topology viewer (one self-contained page), and the per-dashboard graphs it loads.
+TOPOLOGY_TYPES = {".html": "text/html", ".json": "application/json"}
+TOPOLOGY_FILE_RE = re.compile(r"^/topology/(data/[0-9a-fA-F-]{8,40}\.json|embed\.html)$")
 
 
 class Unauthorised(Exception):
@@ -235,7 +239,22 @@ class ResultsStore:
         return sorted(out, key=lambda item: (item.get("updated") or 0), reverse=True)
 
 
-def makeHandler(store, auth, logger):
+def topologyFile(config, path):
+    """Filesystem path for a /topology/ request, or None if it is not one we serve.
+
+    The regex is the whole allow-list, so nothing outside the bundle and the
+    graph directory can be named.
+    """
+    match = TOPOLOGY_FILE_RE.match(path)
+    if not match:
+        return None
+    name = match.group(1)
+    if name.startswith("data/"):
+        return os.path.join(config.get("workdir", "/srv/"), "topology", name[len("data/"):])
+    return os.path.join(config.get("topology_bundle", "/opt/rtmon/topology"), name)
+
+
+def makeHandler(store, auth, logger, config=None):  # pylint: disable=too-many-statements
     """Build the request handler bound to one store and one authenticator."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -253,6 +272,19 @@ def makeHandler(store, auth, logger):
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _sendFile(self, filename):
+            if not filename or not os.path.isfile(filename):
+                self._respond(404, {"error": "not found"})
+                return
+            with open(filename, "rb") as fd:
+                body = fd.read()
+            self.send_response(200)
+            self.send_header("Content-Type", TOPOLOGY_TYPES[os.path.splitext(filename)[1]])
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(body)
 
@@ -287,6 +319,11 @@ def makeHandler(store, auth, logger):
                 # reports nothing but that the process is answering.
                 self._respond(200, {"status": "ok"})
                 return
+            # Unauthenticated like the dashboards' iframes that load it: the
+            # bundle is static, and a graph is only reachable by its dashboard uid.
+            if path.startswith("/topology/"):
+                self._sendFile(topologyFile(config or {}, path))
+                return
             try:
                 identity = auth.check(self.headers.get("Authorization", ""))
             except Unauthorised as ex:
@@ -319,6 +356,6 @@ def serve(config, logger):
     bind = str(config.get("http_api_bind", "0.0.0.0"))
     store = ResultsStore(config, logger)
     auth = Authenticator(config, logger)
-    httpd = ThreadingHTTPServer((bind, port), makeHandler(store, auth, logger))
+    httpd = ThreadingHTTPServer((bind, port), makeHandler(store, auth, logger, config))
     logger.info("Results API listening on %s:%s", bind, port)
     httpd.serve_forever()

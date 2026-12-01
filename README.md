@@ -15,7 +15,7 @@ exporters, the SiteRM frontend of each site on the path, and the manifest.
 | `autogole-api/src/python/RTMonLibs/`      | SENSE-O, SiteRM, Grafana and Prometheus clients, template rendering, warnings |
 | `autogole-api/src/templates/`             | Exported Grafana panel and dashboard JSON, with `REPLACEME` placeholders      |
 | `autogole-api/packaging/`                 | Dockerfile, the three entry points, and the default `/etc` files              |
-| `archify-sidecar/`                        | The Archify render/serve sidecar: its own image, `ghcr.io/esnet/rtmon`        |
+| `autogole-api/src/topology/`              | Built topology viewer page, served by `RTMon-Http` under `/topology/`         |
 | `standarts/`                              | pylint and codespell configuration, used by CI and by `linter.sh`             |
 | `test/`                                   | Standalone diagram and topology fixtures                                      |
 
@@ -51,65 +51,26 @@ Keys worth reading before a first deployment:
 ## Topology diagrams
 
 Every dashboard opens with a topology view of the provisioned path. `topdiagrams` in `rtmon.yaml` selects which of the
-two are drawn — `Mermaid`, `Archify`, or `Both`.
+two are drawn — `Mermaid`, `Topology`, or `Both`.
 
-|             |                                                                                                                              |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Mermaid** | The complete graph: every port, VLAN, address and BGP peer. Rendered inline by the `jdbranham-diagram-panel` plugin          |
-| **Archify** | The same path at device level, with that detail moved into cards beside it, and interactive — focus views, trace, PNG export |
+|              |                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| **Mermaid**  | The complete graph: every port, VLAN, address and BGP peer. Rendered inline by the `jdbranham-diagram-panel` plugin |
+| **Topology** | The same path at device level, grouped by site, interactive (pan, zoom, drag) and exportable to draw.io             |
 
-They answer different questions, so neither replaces the other. Whatever `topdiagrams` is set to, **the Mermaid walk
-always runs**: `findorder()` consumes `manifest["Ports"]` as it goes, so there is exactly one walk available, and it is
-what fills `orderlist`. Archify draws from the model that walk leaves behind rather than taking a second one, which is
-also why the two panels cannot disagree about the topology.
+Whatever `topdiagrams` is set to, **the Mermaid walk always runs**: `findorder()` consumes `manifest["Ports"]` as it
+goes, so there is exactly one walk available, and it is what fills `orderlist`. The topology is drawn from the model that
+walk leaves behind, which is also why the two panels cannot disagree.
 
-Archify is **opt-in and off by default.** The renderer is not in the RTMon image: it runs in a sidecar container that
-RTMon is only an HTTP client of. Uncommenting the `archify` block in `rtmon.yaml` and deploying a sidecar is what turns
-it on. Until then RTMon draws Mermaid and says nothing — an install that has never been pointed at a sidecar is not a
-misconfigured one.
+The topology panel is **off until `topology_url` is set.** `RTMonLibs/Topology.py` turns `orderlist` into a
+`{nodes, edges}` graph, writes it to `<workdir>/topology/<uid>.json`, and points the panel's iframe at
+`<topology_url>/topology/embed.html?data=data/<uid>.json&theme=<topology_theme>`. `RTMon-Http` serves both the viewer and
+the graphs under `/topology/`, unauthenticated like the iframe that loads them, so `http_api_enabled` must be on and
+`topology_url` must be the URL a browser reaches `RTMon-Http` on. Graph files are removed with their dashboards.
 
-The sidecar's source is `archify-sidecar/` in this repository and its image is `ghcr.io/esnet/rtmon`, built by
-`.github/workflows/archify-image.yaml`. Two images out of one repository, deliberately: the sidecar is a Node runtime
-plus a vendored Archify render tree, and folding that into the RTMon image would put both in every RTMon deployment
-whether or not the operator draws this panel. As a separate image the cost falls only on deployments that opt in, and
-nothing in the RTMon image changes for anyone else.
-
-It is a second container in the RTMon pod rather than its own deployment, so `archify.sidecar_url` is a loopback
-address — containers in one pod share a network namespace. That is also why the sidecar listens on 8081: `http_api_port`
-above defaults to 8080 and the two cannot both have it.
-
-`archify-sidecar/archify-cli/` is vendored upstream Archify, pinned by its own `VERSION`, and is excluded from
-super-linter through `FILTER_REGEX_EXCLUDE` and from Biome through `biome.json` — Biome is handed the whole workspace
-and never sees the former. Reformatting code this repository does not own would turn the next version bump into a
-merge conflict. `THIRD_PARTY_NOTICES.md` beside it records the licences (Archify MIT, JetBrains Mono under the OFL).
-Upstream's generated brand-mark tree is deliberately emptied rather than vendored.
-
-### The sidecar contract
-
-RTMon depends on this interface, not on any particular implementation. Three endpoints, and only the first two are
-needed to render a dashboard:
-
-|                                                        |                                                                                                    |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| `POST /v1/render`                                      | `{uid, ir, quality}` with `Authorization: Bearer <archify.token>`. Renders and stores the artifact |
-| `GET /diagrams/<uid>.html`                             | What the panel's iframe fetches. Public, read-only — it carries no secret                          |
-| `POST /api/v1/sweep`, `DELETE /api/v1/artifacts/<uid>` | Teardown, so artifacts do not outlive their dashboards                                             |
-
-`ir` is the Archify architecture IR built by `RTMonLibs/ArchifyIR.py`, which is a pure function of the path model and is
-covered by `test/test_archify.py` without any sidecar running. Anything that accepts that IR and serves the result at
-that URL will work.
-
-The implementation that ships with this is `archify-sidecar/`, and `archify-sidecar/test/server.test.mjs` checks it
-against that contract with `node --test`. Writing another implementation of the three endpoints above and pointing
-`archify.sidecar_url` at it is equally valid — RTMon never learns which one answered.
-
-Being _half_-configured is different and is reported on the dashboard, because setting one of `archify.sidecar_url` and
-`archify.diagram_url_base` and not the other is someone who meant to turn this on. So is `topdiagrams: Archify` with no
-sidecar configured, which would otherwise leave a dashboard with no topology diagram and no reason given.
-
-Nothing about this is allowed to fail a dashboard. A sidecar that is down, a renderer that rejects the layout, a render
-that hangs — each ends the same way, with a line in the dashboard's own _Graph Generation Warnings_ row and no Archify
-panel. The Mermaid panel is right there and still complete.
+The viewer, `autogole-api/src/topology/embed.html`, is a single self-contained React Flow page built from
+[reactflow-topology](https://github.com/groundsada/reactflow-topology) (`npx vite build -c vite.embed.config.ts`, then copy
+`dist-embed/embed.html`). `test/test_topology.py` checks the graph against the path fixtures in `test/`.
 
 Grafana must set `disable_sanitize_html = true` (or `GF_PANELS_DISABLE_SANITIZE_HTML=true`) for the panel's iframe to
 survive; without it the panel renders empty.
@@ -133,19 +94,6 @@ script.
 
 `packaging/start-dev.sh` runs the built image locally with the repository, the config files and the certificates bind
 mounted. Deployment manifests are not in this repository.
-
-The Archify sidecar is a second image from the same repository and is built from the checkout rather than a clone, so
-it needs no branch argument:
-
-```sh
-cd archify-sidecar
-node --test test/server.test.mjs
-docker build . --tag ghcr.io/esnet/rtmon:archify-dev
-```
-
-In CI that is `.github/workflows/archify-image.yaml`, which runs those tests, builds, and pushes `<tag>-<date>` then
-the moving `<tag>` to `ghcr.io/esnet/rtmon` using the job's own `GITHUB_TOKEN`. It only fires for changes under
-`archify-sidecar/`, because nothing else in this repository can change that image.
 
 ## Linting
 

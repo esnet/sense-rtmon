@@ -1,6 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.0/schema.json",
   "files": {
-    "includes": ["**", "!archify-sidecar", "!autogole-api/src/templates"]
+    "includes": ["**", "!autogole-api/src/templates", "!autogole-api/src/topology"]
   }
 }

@@ -17,7 +17,7 @@ from RTMonLibs.SenseAPI import SenseAPI
 from RTMonLibs.GrafanaAPI import GrafanaAPI
 from RTMonLibs.Template import Template
 from RTMonLibs.Template import Mermaid
-from RTMonLibs.Archify import Archify
+from RTMonLibs.Topology import Topology
 from RTMonLibs.SiteOverride import SiteOverride
 from RTMonLibs.SiteRMApi import SiteRMApi
 from RTMonLibs.ExternalAPI import ExternalAPI
@@ -36,7 +36,7 @@ class RTMonWorker(
     SiteRMApi,
     ExternalAPI,
     Mermaid,
-    Archify,
+    Topology,
     Prometheus,
     DataWarnings,
 ):
@@ -553,14 +553,12 @@ class RTMonWorker(
         if dashbName:
             self.logger.info("Deleting Dashboard: %s", dashbName)
             self.g_deleteDashboard(dashbName, self._getFolderName())
-        # The Archify artifact on the sidecar outlives the dashboard unless it
-        # is removed here. Taken from both places a uid can be found, because
-        # the state file is authoritative but a dashboard adopted from an
-        # earlier run may only be known through Grafana. A missing uid is an
-        # empty string, which a_removeArtifact rejects rather than removing
-        # anything.
+        # The topology graph outlives the dashboard unless it is removed here.
+        # Taken from both places a uid can be found, because the state file is
+        # authoritative but a dashboard adopted from an earlier run may only be
+        # known through Grafana.
         for uid in (fout.get("dashbInfo", {}).get("uid", ""), (dashbVals or {}).get("uid", "")):
-            self.a_removeArtifact(uid)
+            self.topo_removeGraph(uid)
         self._deleteStateFile(filename)
 
     def delete_exe(self, filename, fout):
@@ -708,9 +706,9 @@ class RTMonWorker(
         self.logger.info("Deleting superseded dashboard %s, replaced by %s", dashbVals["title"], newtitle)
         self.g_deleteDashboard(dashbVals["title"], self._getFolderName())
         # Only now, once the replacement is confirmed in Grafana. The rebuild
-        # wrote its own artifact under the new uid, so removing the old one is
+        # wrote its own graph under the new uid, so removing the old one is
         # the last thing the superseded dashboard still owns.
-        self.a_removeArtifact(dashbVals.get("uid", ""))
+        self.topo_removeGraph(dashbVals.get("uid", ""))
 
     def _rerenderDashboard(self, filename, fout, dashbVals):
         """Rebuild a dashboard whose template_tag is behind the configured one.
@@ -1237,12 +1235,12 @@ class RTMonWorker(
         return uids, complete
 
     def _sweepArtifactsIfSafe(self):
-        """Remove orphaned Archify artifacts, but only on a complete answer."""
+        """Remove orphaned topology graphs, but only on a complete answer."""
         knownuids, complete = self._allKnownUids()
         if not complete:
-            self.logger.info("Not sweeping Archify artifacts this cycle: some state files could not be read.")
+            self.logger.info("Not sweeping topology graphs this cycle: some state files could not be read.")
             return
-        self.a_sweepArtifacts(knownuids)
+        self.topo_sweepGraphs(knownuids)
 
     def main(self):
         """Process every state file this instance owns.

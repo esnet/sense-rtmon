@@ -1186,21 +1186,21 @@ class Template:  # pylint: disable=too-many-instance-attributes
 
         Mermaid runs first and is not optional: findorder() consumes
         manifest["Ports"] as it walks, so there is exactly one walk available
-        and it is the one that fills orderlist and m_groups. Archify then draws
-        the same path from that model rather than taking a second walk, which
-        also means the two panels can never disagree about the topology.
+        and it is the one that fills orderlist and m_groups. The interactive
+        topology then draws the same path from that model rather than taking a
+        second walk, so the two panels can never disagree about the topology.
 
-        Which of them appear is topdiagrams: Mermaid, Archify or Both.
+        Which of them appear is topdiagrams: Mermaid, Topology or Both.
         """
         self.logger.info("Creating diagrams")
         # Generate Mermaid (Send copy of args, as t_createMermaid will modify it by del items)
         orig_args = copy.deepcopy(args)
         out = [self.t_createMermaid(*orig_args, **{"collapsed": False})]
-        if str(self.config.get("topdiagrams", "Both")).lower() == "archify":
-            # Archify only: the Mermaid walk still had to happen, its panel is
+        if str(self.config.get("topdiagrams", "Both")).lower() == "topology":
+            # Topology only: the Mermaid walk still had to happen, its panel is
             # just not shown.
             out[0] = []
-        out.append(self.t_createArchify(*args, **{"collapsed": False}))
+        out.append(self.t_createTopology(*args, **{"collapsed": False}))
         return out
 
     def t_addAllMacs(self, *args, **_kwargs):
@@ -1255,7 +1255,7 @@ class Template:  # pylint: disable=too-many-instance-attributes
         # Every diagram group goes at the top, in the order __createDiagrams
         # returned them. This used to place the first group only and hold the
         # second back for debug mode, from when the second group was a debug
-        # aid; the second group is now the Archify panel, which belongs beside
+        # aid; the second group is now the interactive topology panel, which belongs beside
         # the Mermaid one on every dashboard.
         for group in self.__createDiagrams(*args, **kwargs):
             self.generated["panels"] += group

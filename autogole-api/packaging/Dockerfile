@@ -8,20 +8,24 @@ FROM opensciencegrid/software-base:24-el9-release
 # here rather than silently disabled. See also .trivyignore.
 #checkov:skip=CKV_DOCKER_3:supervisord runs as root; see the comment above
 
+# python3.12 rather than the EL9 default 3.9: fixed releases of pillow, urllib3
+# and numpy need Python >= 3.10, so on 3.9 pip kept installing vulnerable ones.
 # hadolint ignore=DL3033
 RUN yum -y install wget epel-release && \
-    yum -y install git python3 python3-pyyaml python3-devel python3-pip gcc openssl-devel cronie python3-pyOpenSSL fetch-crl graphviz && \
+    yum -y update && \
+    yum -y install git python3.12 python3.12-devel python3.12-pip gcc openssl-devel cronie fetch-crl graphviz && \
     yum clean all
 
 # Create necessary directories
 WORKDIR /opt
 RUN mkdir -p /opt/icons/ /etc/rtmon/templates/ /var/log/rtmon/ /etc/grid-security/certificates/
 
-# Upgrade PIP SetupTools and wheek and Install SENSE Py Client
+# Upgrade pip, setuptools and wheel and install the SENSE Py Client
 WORKDIR /opt/sense-o-py-client
-RUN pip3 install --no-cache-dir --upgrade setuptools==58.2.0 wheel==0.37.0 && \
+# hadolint ignore=DL3013
+RUN python3.12 -m pip install --no-cache-dir --upgrade pip setuptools wheel && \
     git clone https://github.com/sdn-sense/sense-o-py-client.git . && \
-    pip3 install --no-cache-dir -r requirements.txt && pip3 install --no-cache-dir .
+    python3.12 -m pip install --no-cache-dir -r requirements.txt && python3.12 -m pip install --no-cache-dir .
 
 # Install RTMON
 # Source ref to build from. Defaults to master, so an unargumented build is
@@ -31,12 +35,17 @@ ARG RTMON_BRANCH=master
 WORKDIR /opt/sense-rtmon
 RUN git clone --branch "${RTMON_BRANCH}" --single-branch https://github.com/esnet/sense-rtmon.git .
 WORKDIR /opt/sense-rtmon/autogole-api
+# --no-build-isolation: the urllib3-future .pth hook (pulled in by grafana-client)
+# breaks pip's isolated build environment; setuptools and wheel are installed above.
 # hadolint ignore=DL3013
-RUN pip3 install --no-cache-dir -r requirements.txt && \
-    pip3 install --no-cache-dir . && \
-    pip3 install --no-cache-dir --upgrade urllib3 requests chardet && \
+RUN python3.12 -m pip install --no-cache-dir -r requirements.txt && \
+    python3.12 -m pip install --no-cache-dir --no-build-isolation . && \
+    python3.12 -m pip install --no-cache-dir --upgrade urllib3 requests chardet && \
     cp src/templates/* /etc/rtmon/templates/ && \
     mkdir -p /opt/rtmon && cp -r src/topology /opt/rtmon/topology
+
+# The compiler and headers were only needed for the pip builds above.
+RUN yum -y remove gcc python3.12-devel openssl-devel && yum -y autoremove && yum clean all
 
 # Download CA certificates with a progress bar
 WORKDIR /etc/grid-security/certificates/
